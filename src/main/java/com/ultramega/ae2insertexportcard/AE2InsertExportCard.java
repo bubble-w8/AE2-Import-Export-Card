@@ -1,11 +1,16 @@
 package com.ultramega.ae2insertexportcard;
 
+import appeng.api.networking.IGridNode;
 import appeng.api.upgrades.Upgrades;
 import appeng.core.definitions.AEItems;
+import appeng.helpers.WirelessTerminalMenuHost;
+import com.ultramega.ae2insertexportcard.compat.UniversalTerminalTicker;
 import com.ultramega.ae2insertexportcard.network.NetworkHandler;
 import com.ultramega.ae2insertexportcard.registry.ClientEventHandler;
 import com.ultramega.ae2insertexportcard.registry.ModItems;
 import com.ultramega.ae2insertexportcard.registry.RegistryHandler;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.common.Mod;
@@ -35,6 +40,7 @@ public class AE2InsertExportCard {
         Upgrades.add(ModItems.INSERT_CARD.get(), AEItems.WIRELESS_CRAFTING_TERMINAL, 1);
         Upgrades.add(ModItems.EXPORT_CARD.get(), AEItems.WIRELESS_CRAFTING_TERMINAL, 1);
         if (net.minecraftforge.fml.ModList.get().isLoaded("ae2wtlib")) {
+            UniversalTerminalTicker.register();
             Upgrades.add(ModItems.INSERT_CARD.get(), de.mari_023.ae2wtlib.AE2wtlib.UNIVERSAL_TERMINAL, 1);
             Upgrades.add(ModItems.EXPORT_CARD.get(), de.mari_023.ae2wtlib.AE2wtlib.UNIVERSAL_TERMINAL, 1);
         }
@@ -48,45 +54,36 @@ public class AE2InsertExportCard {
         AE2InsertExportCard.NETWORK_HANDLER.register();
     }
 
-    public static void tickWireless(net.minecraft.world.item.ItemStack stack, appeng.api.networking.IGrid grid,
-            appeng.helpers.WirelessTerminalMenuHost host, net.minecraft.server.level.ServerPlayer player) {
-
-        if (stack.hasTag() && stack.getTag().contains("upgrades") && grid != null && host != null) {
-            net.minecraft.nbt.ListTag tagList = stack.getTag().getList("upgrades", net.minecraft.nbt.Tag.TAG_COMPOUND);
-
-            for (int i = 0; i < tagList.size(); i++) {
-                boolean isInsertUpgrade = tagList.getCompound(i).getString("id")
-                        .equals(new net.minecraft.resources.ResourceLocation(AE2InsertExportCard.MOD_ID, "insert_card")
-                                .toString());
-                boolean isExportUpgrade = tagList.getCompound(i).getString("id")
-                        .equals(new net.minecraft.resources.ResourceLocation(AE2InsertExportCard.MOD_ID, "export_card")
-                                .toString());
-
-                if (isInsertUpgrade || isExportUpgrade) {
-                    // Found card
-                }
-
-                int slot = tagList.getCompound(i).getInt("Slot");
-                net.minecraft.nbt.CompoundTag tag = (net.minecraft.nbt.CompoundTag) tagList.getCompound(i).get("tag");
-
+    public static void tickWireless(WirelessTerminalMenuHost host, IGridNode node, ServerPlayer player) {
+        var grid = node.getGrid();
+        ItemStack stack = host.getItemStack();
+        var cards = host.getUpgrades();
+        if (grid != null) {
+            var energySource = new appeng.me.helpers.ChannelPowerSrc(node, grid.getEnergyService());
+            var source = new appeng.me.helpers.PlayerSource(player);
+            for (int slot = 0; slot < cards.size(); slot++) {
+                ItemStack upgrade = cards.getStackInSlot(slot);
+                boolean isInsertUpgrade = upgrade.is(ModItems.INSERT_CARD.get());
+                boolean isExportUpgrade = upgrade.is(ModItems.EXPORT_CARD.get());
+                var tag = upgrade.getTag();
                 if (tag != null && (isInsertUpgrade || isExportUpgrade)) {
-                    if (slot < 0 || slot >= host.getUpgrades().size()) {
-                        continue;
-                    }
-                    net.minecraft.world.item.ItemStack upgrade = host.getUpgrades().getStackInSlot(slot);
                     int[] selectedInventorySlots = tag.getIntArray(
                             com.ultramega.ae2insertexportcard.item.UpgradeHost.NBT_SELECTED_INVENTORY_SLOTS);
                     appeng.api.upgrades.IUpgradeInventory upgrades = appeng.api.upgrades.UpgradeInventories
-                            .forItem(upgrade, 3, null);
+                            .forItem(upgrade, isInsertUpgrade ? 2 : 3, null);
                     boolean invertFilter = upgrades.isInstalled(appeng.core.definitions.AEItems.INVERTER_CARD);
 
-                    appeng.api.config.FuzzyMode fuzzyMode;
-                    final String fz = upgrade.getOrCreateTag().getString("fuzzy_mode");
-                    try {
-                        fuzzyMode = appeng.api.config.FuzzyMode.valueOf(fz);
-                    } catch (Throwable t) {
-                        fuzzyMode = appeng.api.config.FuzzyMode.IGNORE_ALL;
+                    boolean fuzzyInstalled = upgrades.isInstalled(AEItems.FUZZY_CARD);
+                    var fuzzyMode = appeng.api.config.FuzzyMode.IGNORE_ALL;
+                    if (fuzzyInstalled && tag.contains("fuzzy_mode")) {
+                        try {
+                            fuzzyMode = appeng.api.config.FuzzyMode.valueOf(tag.getString("fuzzy_mode"));
+                        } catch (IllegalArgumentException ignored) {
+                            // Keep the default for obsolete settings.
+                        }
                     }
+                    var filterConfig = appeng.util.ConfigInventory.configTypes(18, null);
+                    filterConfig.readFromChildTag(tag, "filterConfig");
 
                     int inventorySlotCount = Math.min(selectedInventorySlots.length,
                             player.getInventory().items.size());
@@ -96,26 +93,9 @@ public class AE2InsertExportCard {
 
                             if ((isExportUpgrade || itemInInventory.getItem() != net.minecraft.world.item.Items.AIR)
                                     && itemInInventory != stack) {
-                                // Get filters
-                                appeng.util.ConfigInventory filterConfig = appeng.util.ConfigInventory.configTypes(18,
-                                        null);
-                                filterConfig.readFromChildTag(tag, "filterConfig");
-
-                                var node = host.getActionableNode();
-                                if (node == null)
-                                    return;
-
-                                appeng.api.networking.security.IActionSource source = new appeng.me.helpers.PlayerSource(
-                                        player);
-
                                 if (isInsertUpgrade) {
                                     appeng.api.stacks.AEKey what = appeng.api.stacks.AEItemKey.of(itemInInventory);
                                     if (grid.getStorageService() != null) {
-                                        boolean fuzzyInstalled = upgrades
-                                                .isInstalled(appeng.core.definitions.AEItems.FUZZY_CARD);
-                                        var energySource = new appeng.me.helpers.ChannelPowerSrc(node,
-                                                grid.getEnergyService());
-
                                         if (com.ultramega.ae2insertexportcard.compat.AddonStorageBridge
                                                 .importFromItem(player, grid, energySource, source, j,
                                                         itemInInventory, filterConfig, fuzzyMode, fuzzyInstalled,
@@ -140,8 +120,7 @@ public class AE2InsertExportCard {
                                                     && invertFilter != filterMatches(filterConfig, fluidKey, fuzzyMode,
                                                             fuzzyInstalled)) {
                                                 long accepted = appeng.api.storage.StorageHelper.poweredInsert(
-                                                        new appeng.me.helpers.ChannelPowerSrc(node,
-                                                                grid.getEnergyService()),
+                                                        energySource,
                                                         grid.getStorageService().getInventory(), fluidKey,
                                                         fluidStack.getAmount(), source,
                                                         appeng.api.config.Actionable.SIMULATE);
@@ -153,8 +132,7 @@ public class AE2InsertExportCard {
                                                         continue;
                                                     }
                                                     long inserted = appeng.api.storage.StorageHelper.poweredInsert(
-                                                            new appeng.me.helpers.ChannelPowerSrc(node,
-                                                                    grid.getEnergyService()),
+                                                            energySource,
                                                             grid.getStorageService().getInventory(), fluidKey,
                                                             drained.getAmount(), source,
                                                             appeng.api.config.Actionable.MODULATE);
@@ -181,8 +159,7 @@ public class AE2InsertExportCard {
                                                 && invertFilter != filterMatches(filterConfig, what, fuzzyMode,
                                                         fuzzyInstalled)) {
                                             long amount = appeng.api.storage.StorageHelper.poweredInsert(
-                                                    new appeng.me.helpers.ChannelPowerSrc(node,
-                                                            grid.getEnergyService()),
+                                                    energySource,
                                                     grid.getStorageService().getInventory(), what,
                                                     itemInInventory.getCount(), source,
                                                     appeng.api.config.Actionable.SIMULATE);
@@ -190,8 +167,7 @@ public class AE2InsertExportCard {
                                                 continue;
 
                                             long inserted = appeng.api.storage.StorageHelper.poweredInsert(
-                                                    new appeng.me.helpers.ChannelPowerSrc(node,
-                                                            grid.getEnergyService()),
+                                                    energySource,
                                                     grid.getStorageService().getInventory(), what,
                                                     amount, source,
                                                     appeng.api.config.Actionable.MODULATE);
@@ -203,36 +179,34 @@ public class AE2InsertExportCard {
                                         }
                                     }
                                 } else {
-                                    for (int index = 0; index < filterConfig.size(); index++) {
-                                        appeng.api.stacks.GenericStack filter = filterConfig.getStack(index);
+                                    int index = selectedInventorySlots[j] - 1;
+                                    if (index < filterConfig.size()) {
+                                        var filter = filterConfig.getStack(index);
                                         if (filter == null)
                                             continue;
-                                        if (index != selectedInventorySlots[j] - 1)
-                                            continue;
 
-                                        appeng.api.stacks.AEKey addonExportKey;
-                                        if (upgrades.isInstalled(appeng.core.definitions.AEItems.FUZZY_CARD)) {
+                                        appeng.api.stacks.AEKey toExportKey;
+                                        if (fuzzyInstalled) {
                                             var fuzzy = grid.getStorageService().getCachedInventory()
                                                     .findFuzzy(filter.what(), fuzzyMode)
                                                     .stream().findFirst();
-                                            addonExportKey = fuzzy.map(java.util.Map.Entry::getKey).orElse(null);
+                                            toExportKey = fuzzy.map(java.util.Map.Entry::getKey).orElse(null);
                                         } else {
-                                            addonExportKey = filter.what();
+                                            toExportKey = filter.what();
                                         }
 
-                                        if (addonExportKey != null
+                                        if (toExportKey != null
                                                 && com.ultramega.ae2insertexportcard.compat.AddonStorageBridge
-                                                        .isSupportedKey(addonExportKey)) {
-                                            long operationAmount = addonExportKey.getType().getAmountPerOperation();
+                                                        .isSupportedKey(toExportKey)) {
+                                            long operationAmount = toExportKey.getType().getAmountPerOperation();
                                             long requestedAmount = upgrades
                                                     .isInstalled(appeng.core.definitions.AEItems.SPEED_CARD)
                                                             ? operationAmount * 64L
                                                             : operationAmount;
                                             com.ultramega.ae2insertexportcard.compat.AddonStorageBridge.exportToItem(
                                                     player, grid,
-                                                    new appeng.me.helpers.ChannelPowerSrc(node,
-                                                            grid.getEnergyService()),
-                                                    source, j, itemInInventory, addonExportKey, requestedAmount);
+                                                    energySource,
+                                                    source, j, itemInInventory, toExportKey, requestedAmount);
                                             continue;
                                         }
 
@@ -252,19 +226,9 @@ public class AE2InsertExportCard {
 
                                             if (acceptsFluid || itemInInventory.isEmpty()
                                                     || (what != null
-                                                            && (upgrades.isInstalled(
-                                                                    appeng.core.definitions.AEItems.FUZZY_CARD)
-                                                                            ? what.fuzzyEquals(filter.what(), fuzzyMode)
-                                                                            : what.equals(filter.what())))) {
-                                                appeng.api.stacks.AEKey toExportKey;
-                                                if (upgrades.isInstalled(appeng.core.definitions.AEItems.FUZZY_CARD)) {
-                                                    var fuzzy = grid.getStorageService().getCachedInventory()
-                                                            .findFuzzy(filter.what(), fuzzyMode)
-                                                            .stream().findFirst();
-                                                    toExportKey = fuzzy.map(java.util.Map.Entry::getKey).orElse(null);
-                                                } else {
-                                                    toExportKey = filter.what();
-                                                }
+                                                            && (fuzzyInstalled
+                                                                    ? what.fuzzyEquals(filter.what(), fuzzyMode)
+                                                                    : what.equals(filter.what())))) {
                                                 if (toExportKey != null) {
                                                     if (!acceptsFluid
                                                             && toExportKey instanceof appeng.api.stacks.AEItemKey fuzzyItem) {
@@ -283,8 +247,7 @@ public class AE2InsertExportCard {
 
                                                         long extracted = appeng.api.storage.StorageHelper
                                                                 .poweredExtraction(
-                                                                        new appeng.me.helpers.ChannelPowerSrc(node,
-                                                                                grid.getEnergyService()),
+                                                                        energySource,
                                                                         grid.getStorageService().getInventory(),
                                                                         toExportKey,
                                                                         size, source,
@@ -339,8 +302,7 @@ public class AE2InsertExportCard {
 
                                                         long actuallyExtracted = appeng.api.storage.StorageHelper
                                                                 .poweredExtraction(
-                                                                        new appeng.me.helpers.ChannelPowerSrc(node,
-                                                                                grid.getEnergyService()),
+                                                                        energySource,
                                                                         grid.getStorageService().getInventory(),
                                                                         toExportKey, accepted, source,
                                                                         appeng.api.config.Actionable.MODULATE);
@@ -374,8 +336,7 @@ public class AE2InsertExportCard {
 
                                                         long extracted = appeng.api.storage.StorageHelper
                                                                 .poweredExtraction(
-                                                                        new appeng.me.helpers.ChannelPowerSrc(node,
-                                                                                grid.getEnergyService()),
+                                                                        energySource,
                                                                         grid.getStorageService().getInventory(),
                                                                         toExportKey,
                                                                         stackInteractionSize, source,
@@ -394,8 +355,7 @@ public class AE2InsertExportCard {
 
                                                         long actuallyExtracted = appeng.api.storage.StorageHelper
                                                                 .poweredExtraction(
-                                                                        new appeng.me.helpers.ChannelPowerSrc(node,
-                                                                                grid.getEnergyService()),
+                                                                        energySource,
                                                                         grid.getStorageService().getInventory(),
                                                                         toExportKey, amount, source,
                                                                         appeng.api.config.Actionable.MODULATE);

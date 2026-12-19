@@ -222,8 +222,11 @@ public class UpgradeScreen extends AEBaseScreen<UpgradeContainerMenu> {
 
     private List<Component> getCompatibleUpgrades() {
         var list = new ArrayList<Component>();
+        list.add(type.getTitle());
         list.add(GuiText.CompatibleUpgrades.text());
-        list.addAll(Upgrades.getTooltipLinesForMachine(menu.getUpgrades().getUpgradableItem()));
+        Upgrades.getTooltipLinesForMachine(type.getCard()).stream()
+                .sorted(java.util.Comparator.comparing(Component::getString))
+                .forEach(list::add);
         return list;
     }
 }

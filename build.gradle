@@ -128,7 +128,7 @@ dependencies {
     compileOnly fg.deobf('maven.modrinth:applied-botanics:1.4.6-forge')
     compileOnly fg.deobf('maven.modrinth:botania:1.19.2-440-forge')
     
-    runtimeOnly fg.deobf('curse.maven:curios-309927:5843737')
+    implementation fg.deobf('curse.maven:curios-309927:5843737')
     runtimeOnly fg.deobf('curse.maven:cloth-348521:5729096')
     runtimeOnly fg.deobf('curse.maven:architectury-419699:4384406')
 }

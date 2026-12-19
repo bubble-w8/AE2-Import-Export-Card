@@ -9,14 +9,7 @@ import appeng.api.util.IConfigurableObject;
 import appeng.helpers.WirelessTerminalMenuHost;
 import appeng.util.ConfigInventory;
 import appeng.util.ConfigManager;
-import com.ultramega.ae2insertexportcard.AE2InsertExportCard;
-import com.ultramega.ae2insertexportcard.registry.ModItems;
 import com.ultramega.ae2insertexportcard.util.UpgradeType;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 public class UpgradeHost implements IConfigurableObject {
@@ -24,112 +17,74 @@ public class UpgradeHost implements IConfigurableObject {
     private static final int INVENTORY_SLOT_COUNT = 36;
 
     public final ConfigInventory filterConfig = ConfigInventory.configTypes(18, this::updateFilter);
-    private IConfigManager configManager;
-    private IUpgradeInventory upgrades;
+    private final IConfigManager configManager;
+    private final IUpgradeInventory upgrades;
+    private final IUpgradeInventory cards;
+    private final int slot;
+    private final ItemStack card;
 
-    private final UpgradeType type;
-    private final ItemStack itemStack;
-    private final WirelessTerminalMenuHost host;
-
-    public UpgradeHost(UpgradeType type, int id, Inventory inventory, WirelessTerminalMenuHost host) {
-        this.type = type;
-        this.itemStack = host.getItemStack();
-        this.host = host;
-        for(int i = 0; i < host.getUpgrades().size(); i++) {
-            ItemStack upgrade = host.getUpgrades().getStackInSlot(i);
-            if(upgrade.getItem() == (type == UpgradeType.INSERT ? ModItems.INSERT_CARD.get() : ModItems.EXPORT_CARD.get())) {
-                this.configManager = new ConfigManager((manager, settingName) -> manager.writeToNBT(upgrade.getOrCreateTag()));
-                this.upgrades = UpgradeInventories.forItem(upgrade, type == UpgradeType.EXPORT ? 3 : 2, null);
-
-                FuzzyMode fzMode;
-                final String fz = upgrade.getOrCreateTag().getString("fuzzy_mode");
-                try {
-                    fzMode = FuzzyMode.valueOf(fz);
-                } catch (Throwable t) {
-                    fzMode = FuzzyMode.IGNORE_ALL;
-                }
-                this.configManager.registerSetting(Settings.FUZZY_MODE, fzMode);
-            }
+    public UpgradeHost(UpgradeType type, WirelessTerminalMenuHost host) {
+        cards = host.getUpgrades();
+        int index = 0;
+        while (index < cards.size() && !cards.getStackInSlot(index).is(type.getCard())) {
+            index++;
         }
-        if(upgrades == null) {
-            this.upgrades = UpgradeInventories.empty();
+        slot = index;
+        card = slot < cards.size() ? cards.getStackInSlot(slot) : ItemStack.EMPTY;
+        configManager = new ConfigManager((manager, setting) -> {
+            if (!card.isEmpty()) {
+                manager.writeToNBT(card.getOrCreateTag());
+                saveCard();
+            }
+        });
+        configManager.registerSetting(Settings.FUZZY_MODE, FuzzyMode.IGNORE_ALL);
+        if (card.isEmpty()) {
+            upgrades = UpgradeInventories.empty();
+            return;
         }
 
-        ListTag tagList = itemStack.getTag().getList("upgrades", Tag.TAG_COMPOUND);
-        for (int i = 0; i < tagList.size(); i++) {
-            if (isInsertOrExportCard(type, tagList, i)) {
-                CompoundTag tag = (CompoundTag) tagList.getCompound(i).get("tag");
+        upgrades = UpgradeInventories.forItem(card, type == UpgradeType.EXPORT ? 3 : 2,
+                (stack, inventory) -> {
+                    // AE2 calls this callback before saving the nested inventory to the card.
+                    inventory.writeToNBT(stack.getOrCreateTag(), "upgrades");
+                    saveCard();
+                });
+        if (card.hasTag()) {
+            configManager.readFromNBT(card.getTag());
+            filterConfig.readFromChildTag(card.getTag(), "filterConfig");
+        }
+    }
 
-                if (tag == null) {
-                    tag = new CompoundTag();
-                }
-
-                filterConfig.readFromChildTag(tag, "filterConfig");
-
-                tagList.getCompound(i).put("tag", tag);
-            }
+    // AE2 deserializes a separate stack for each upgrade. Notify the outer inventory
+    // so the next terminal host (including another WUT mode) sees this card's changes.
+    private void saveCard() {
+        if (!card.isEmpty() && cards.getStackInSlot(slot) == card) {
+            cards.setItemDirect(slot, card);
         }
     }
 
     private void updateFilter() {
-        ListTag tagList = itemStack.getTag().getList("upgrades", Tag.TAG_COMPOUND);
-        for (int i = 0; i < tagList.size(); i++) {
-            if (isInsertOrExportCard(type, tagList, i)) {
-                CompoundTag tag = (CompoundTag) tagList.getCompound(i).get("tag");
-
-                if (tag == null) {
-                    tag = new CompoundTag();
-                }
-
-                filterConfig.writeToChildTag(tag, "filterConfig");
-
-                tagList.getCompound(i).put("tag", tag);
-            }
+        if (!card.isEmpty()) {
+            filterConfig.writeToChildTag(card.getOrCreateTag(), "filterConfig");
+            saveCard();
         }
     }
 
     public void setSelectedInventorySlots(int[] selectedInventorySlots) {
-        if (selectedInventorySlots.length != INVENTORY_SLOT_COUNT) {
-            return;
-        }
-        ListTag tagList = itemStack.getTag().getList("upgrades", Tag.TAG_COMPOUND);
-        for (int i = 0; i < tagList.size(); i++) {
-            if (isInsertOrExportCard(type, tagList, i)) {
-                CompoundTag tag = (CompoundTag) tagList.getCompound(i).get("tag");
-
-                if (tag == null) {
-                    tag = new CompoundTag();
-                }
-
-                tag.putIntArray(NBT_SELECTED_INVENTORY_SLOTS, selectedInventorySlots);
-
-                tagList.getCompound(i).put("tag", tag);
-            }
+        if (!card.isEmpty() && selectedInventorySlots.length == INVENTORY_SLOT_COUNT) {
+            card.getOrCreateTag().putIntArray(NBT_SELECTED_INVENTORY_SLOTS, selectedInventorySlots.clone());
+            saveCard();
         }
     }
 
     public int[] getSelectedInventorySlots() {
-        ListTag tagList = itemStack.getTag().getList("upgrades", Tag.TAG_COMPOUND);
-        for (int i = 0; i < tagList.size(); i++) {
-            if (isInsertOrExportCard(type, tagList, i)) {
-                CompoundTag tag = (CompoundTag) tagList.getCompound(i).get("tag");
-
-                if (tag != null && tag.contains(NBT_SELECTED_INVENTORY_SLOTS)) {
-                    int[] selectedSlots = tag.getIntArray(NBT_SELECTED_INVENTORY_SLOTS);
-                    return selectedSlots.length == INVENTORY_SLOT_COUNT
-                            ? selectedSlots
-                            : new int[INVENTORY_SLOT_COUNT];
-                }
+        if (card.hasTag()) {
+            int[] selected = card.getTag().getIntArray(NBT_SELECTED_INVENTORY_SLOTS);
+            if (selected.length == INVENTORY_SLOT_COUNT) {
+                return selected.clone();
             }
         }
-
         return new int[INVENTORY_SLOT_COUNT];
-    }
-
-    public boolean isInsertOrExportCard(UpgradeType type, ListTag tagList, int index) {
-        String tagId = tagList.getCompound(index).getString("id");
-
-        return tagId.equals(new ResourceLocation(AE2InsertExportCard.MOD_ID, type.getName() + "_card").toString());
     }
 
     public IUpgradeInventory getUpgrades() {

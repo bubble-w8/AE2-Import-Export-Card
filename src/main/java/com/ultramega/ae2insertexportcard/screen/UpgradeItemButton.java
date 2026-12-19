@@ -3,6 +3,9 @@ package com.ultramega.ae2insertexportcard.screen;
 import appeng.client.gui.widgets.ITooltip;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.ultramega.ae2insertexportcard.AE2InsertExportCard;
+import com.ultramega.ae2insertexportcard.util.UpgradeInterface;
+import com.ultramega.ae2insertexportcard.util.UpgradeType;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
@@ -16,9 +19,10 @@ public class UpgradeItemButton extends Button implements ITooltip {
     private final ResourceLocation texture;
     public static final ResourceLocation TEXTURE_STATES = new ResourceLocation("ae2", "textures/guis/states.png");
 
-    public UpgradeItemButton(OnPress onPress, ResourceLocation texture) {
-        super(0, 0, 16, 16, Component.empty(), onPress, Button.NO_TOOLTIP);
-        this.texture = texture;
+    public UpgradeItemButton(UpgradeType type, UpgradeInterface actions) {
+        super(0, 0, 16, 16, type.getTitle(), button -> actions.ae2InsertExportCard$openMenu(type), Button.NO_TOOLTIP);
+        this.texture = new ResourceLocation(AE2InsertExportCard.MOD_ID, "textures/item/" + type.getName() + "_card.png");
+        setVisibility(false);
     }
 
     public void setVisibility(final boolean vis) {

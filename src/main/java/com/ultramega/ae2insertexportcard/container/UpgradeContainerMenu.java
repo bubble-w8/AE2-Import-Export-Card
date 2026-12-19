@@ -26,9 +26,11 @@ import net.minecraft.world.level.ItemLike;
 public class UpgradeContainerMenu extends AEBaseMenu implements ISubMenu {
     public static final String INSERT_CARD_ID = "insert_card";
     public static final String EXPORT_CARD_ID = "export_card";
-    public static final MenuType<UpgradeContainerMenu> TYPE_INSERT = MenuTypeBuilder.create((id, inventory, host) -> new UpgradeContainerMenu(UpgradeType.INSERT, id, inventory, host, new UpgradeHost(UpgradeType.INSERT, id, inventory, host)), WirelessTerminalMenuHost.class)
+    public static final MenuType<UpgradeContainerMenu> TYPE_INSERT = MenuTypeBuilder.create((id, inventory, host) -> new UpgradeContainerMenu(UpgradeType.INSERT, id, inventory, host, new UpgradeHost(UpgradeType.INSERT, host)), WirelessTerminalMenuHost.class)
+            .withMenuTitle(host -> UpgradeType.INSERT.getTitle())
             .build(INSERT_CARD_ID);
-    public static final MenuType<UpgradeContainerMenu> TYPE_EXPORT = MenuTypeBuilder.create((id, inventory, host) -> new UpgradeContainerMenu(UpgradeType.EXPORT, id, inventory, host, new UpgradeHost(UpgradeType.EXPORT, id, inventory, host)), WirelessTerminalMenuHost.class)
+    public static final MenuType<UpgradeContainerMenu> TYPE_EXPORT = MenuTypeBuilder.create((id, inventory, host) -> new UpgradeContainerMenu(UpgradeType.EXPORT, id, inventory, host, new UpgradeHost(UpgradeType.EXPORT, host)), WirelessTerminalMenuHost.class)
+            .withMenuTitle(host -> UpgradeType.EXPORT.getTitle())
             .build(EXPORT_CARD_ID);
 
     public static void init() {
